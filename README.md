@@ -55,7 +55,7 @@ ON MASTERNODE ----> helm/mediaportal ----> and execute below commands:
 
     kubectl get pods -A
 
-    k delete pods --all -A
+    kubectl delete pods --all -A
 ---------------------------------------------------------------------
     cloudflared tunnel run media
 

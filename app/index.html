@@ -302,11 +302,25 @@ header {
 }
 
 .nav-radio-btn input {
-    width:16px;
-    height:16px;
+    appearance:none;
+    width:18px;
+    height:18px;
     margin:0;
-    accent-color:#fff;
+    flex:0 0 auto;
+    border:2px solid #fff;
+    border-radius:50%;
+    background:transparent;
     cursor:pointer;
+}
+
+.nav-radio-btn input:checked {
+    background:#fff;
+    box-shadow:inset 0 0 0 4px #1d4ed8;
+}
+
+.nav-radio-btn input:focus-visible {
+    outline:2px solid #facc15;
+    outline-offset:3px;
 }
 
 .nav-btn:hover {
@@ -1583,10 +1597,6 @@ SASKEN FILES
 
 <button class="nav-btn" onclick="loadCategory('2.SCREEN RECORDER- ONLINECLASS VIDEOS-----', this)">
 DEVOPS RECORDINGS
-</button>
-
-<button class="nav-btn" onclick="loadCategory('4.LearningThoughts-BEGINNERS TUTORIALS----', this)">
-LT-BEGINNER-DEVOPS
 </button>
 
 <label class="nav-btn nav-radio-btn">
