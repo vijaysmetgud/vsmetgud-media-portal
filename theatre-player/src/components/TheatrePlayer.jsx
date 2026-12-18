@@ -135,6 +135,28 @@ async function readMediaFiles() {
 function TheatrePlayer() {
 
   const mediaRef = useRef(null);
+  const videoRef = useRef(null);
+  const backgroundAudioRef = useRef(null);
+  const backgroundAudioActiveRef = useRef(false);
+  const backgroundWasMutedRef = useRef(false);
+  const mediaSessionActionsRef = useRef({});
+  const setVideoElement = useCallback((element) => {
+    const previousElement = videoRef.current;
+    videoRef.current = element;
+    if (element && !backgroundAudioActiveRef.current) {
+      mediaRef.current = element;
+    } else if (!element && mediaRef.current === previousElement) {
+      mediaRef.current = null;
+    }
+  }, []);
+  const setAudioElement = useCallback((element) => {
+    if (element) {
+      backgroundAudioActiveRef.current = false;
+      mediaRef.current = element;
+    } else if (!backgroundAudioActiveRef.current) {
+      mediaRef.current = null;
+    }
+  }, []);
 
   const audioContextRef =
     useRef(null);
@@ -240,10 +262,6 @@ function TheatrePlayer() {
   const autoplayOnLoadRef = useRef(false);
   const resumePositionAppliedRef = useRef(false);
   const lastResumeSaveRef = useRef(0);
-  const mediaSessionNavigationRef = useRef({
-    playPrevious: null,
-    playNext: null
-  });
 
   const persistPlaybackQueue = (tracks, index) => {
     if (!libraryLoaded || isAssistantWindow) return;
@@ -337,6 +355,12 @@ function TheatrePlayer() {
   async function resumeAudioContext() {
     const media = mediaRef.current;
     if (!media) return;
+    if (
+      backgroundAudioActiveRef.current &&
+      media === backgroundAudioRef.current
+    ) {
+      return;
+    }
 
     if (
       !audioContextRef.current ||
@@ -733,6 +757,15 @@ function TheatrePlayer() {
       mediaRef.current.volume =
         volume;
 
+    }
+
+    if (
+      videoRef.current &&
+      backgroundAudioRef.current &&
+      !backgroundAudioActiveRef.current
+    ) {
+      backgroundAudioRef.current.volume = 0;
+      backgroundAudioRef.current.muted = true;
     }
 
   }, [volume]);
@@ -1397,15 +1430,90 @@ function TheatrePlayer() {
     }
   };
 
-  const handleMediaCanPlay = async () => {
+  const startBackgroundAudioPlayback = useCallback(async () => {
+    const video = videoRef.current;
+    const audio = backgroundAudioRef.current;
+    if (!video || !audio || !isVideo) return false;
+
+    try {
+      if (audio.error) {
+        throw new Error("The video audio track could not be loaded.");
+      }
+
+      if (audio.readyState === 0) {
+        await new Promise((resolve, reject) => {
+          const cleanup = () => {
+            audio.removeEventListener("loadedmetadata", handleMetadata);
+            audio.removeEventListener("error", handleError);
+          };
+          const handleMetadata = () => {
+            cleanup();
+            resolve();
+          };
+          const handleError = () => {
+            cleanup();
+            reject(new Error("The video audio track could not be loaded."));
+          };
+          audio.addEventListener("loadedmetadata", handleMetadata, { once: true });
+          audio.addEventListener("error", handleError, { once: true });
+        });
+      }
+
+      if (
+        videoRef.current !== video ||
+        backgroundAudioRef.current !== audio ||
+        document.visibilityState !== "hidden"
+      ) {
+        return false;
+      }
+
+      const currentTime = video.currentTime;
+      if (
+        Number.isFinite(currentTime) &&
+        Number.isFinite(audio.duration) &&
+        currentTime < audio.duration
+      ) {
+        audio.currentTime = currentTime;
+      }
+
+      backgroundWasMutedRef.current = video.muted;
+      audio.volume = volume;
+      audio.muted = video.muted;
+      backgroundAudioActiveRef.current = true;
+      mediaRef.current = audio;
+      await audio.play();
+      video.pause();
+      setPlaying(true);
+      setLibraryStatus("Video audio is continuing in the background.");
+      return true;
+    } catch (error) {
+      backgroundAudioActiveRef.current = false;
+      mediaRef.current = video;
+      audio.muted = true;
+      audio.volume = 0;
+      audio.pause();
+      setPlaying(false);
+      console.warn("Background video audio could not start:", error);
+      setLibraryStatus("This video could not continue as background audio in this browser.");
+      return false;
+    }
+  }, [isVideo, volume]);
+
+  const handleMediaCanPlay = async (event) => {
+    const media = event.currentTarget;
+    const activeMedia = backgroundAudioActiveRef.current
+      ? backgroundAudioRef.current
+      : mediaRef.current;
+    if (media !== activeMedia) return;
+
     if (!resumePositionAppliedRef.current) {
       resumePositionAppliedRef.current = true;
       const currentId = currentFile ? getTrackId(currentFile) : "";
       try {
         const positions = JSON.parse(localStorage.getItem("theatreResumePositions") || "{}");
         const position = Number(positions[currentId] || 0);
-        if (position > 3 && mediaRef.current && position < mediaRef.current.duration - 3) {
-          mediaRef.current.currentTime = position;
+        if (position > 3 && media && position < media.duration - 3) {
+          media.currentTime = position;
           setLibraryStatus(`Resuming ${currentFile.name} from ${Math.floor(position / 60)}:${String(Math.floor(position % 60)).padStart(2, "0")}.`);
         }
       } catch (error) {
@@ -1415,9 +1523,16 @@ function TheatrePlayer() {
     if (!autoplayOnLoadRef.current) return;
 
     autoplayOnLoadRef.current = false;
+    if (isVideo && document.visibilityState === "hidden" && media === videoRef.current) {
+      await startBackgroundAudioPlayback();
+      return;
+    }
+
     try {
-      await resumeAudioContext();
-      await mediaRef.current?.play();
+      if (!backgroundAudioActiveRef.current) {
+        await resumeAudioContext();
+      }
+      await media.play();
       setPlaying(true);
     } catch (err) {
       assistantPlaybackPendingRef.current = "";
@@ -1436,6 +1551,27 @@ function TheatrePlayer() {
       }
     }
     playNext();
+  };
+
+  const handleBackgroundAudioEnded = (event) => {
+    if (
+      backgroundAudioActiveRef.current &&
+      mediaRef.current === event.currentTarget
+    ) {
+      handleMediaEnded();
+    }
+  };
+
+  const handleBackgroundAudioError = (event) => {
+    if (
+      !backgroundAudioActiveRef.current ||
+      mediaRef.current !== event.currentTarget
+    ) {
+      return;
+    }
+    console.error("Background audio playback failed:", event.currentTarget.error);
+    setPlaying(false);
+    setLibraryStatus("This video format cannot continue as background audio in this browser.");
   };
 
   const handleGestureTouchStart = (event) => {
@@ -1514,7 +1650,12 @@ function TheatrePlayer() {
 
     try {
 
+      const isBackgroundAudio =
+        backgroundAudioActiveRef.current &&
+        mediaRef.current === backgroundAudioRef.current;
+
       if (
+        !isBackgroundAudio &&
         !audioContextRef
           .current
       ) {
@@ -1548,7 +1689,39 @@ function TheatrePlayer() {
     }
   };
 
-  const handleNativePlay = () => {
+  const primeBackgroundAudio = () => {
+    const video = videoRef.current;
+    const audio = backgroundAudioRef.current;
+    if (
+      !isVideo ||
+      !video ||
+      !audio ||
+      backgroundAudioActiveRef.current ||
+      document.visibilityState === "hidden"
+    ) {
+      return;
+    }
+
+    audio.muted = true;
+    audio.volume = 0;
+    if (audio.readyState > 0 && Number.isFinite(video.currentTime)) {
+      try {
+        audio.currentTime = video.currentTime;
+      } catch (error) {
+        console.warn("Unable to synchronize the background audio track:", error);
+      }
+    }
+    if (audio.paused) {
+      audio.play().catch(error => {
+        console.debug("Muted background audio preparation was unavailable:", error);
+      });
+    }
+  };
+
+  const handleNativePlay = (event) => {
+    const isBackgroundAudio = event.currentTarget === backgroundAudioRef.current;
+    if (isBackgroundAudio && !backgroundAudioActiveRef.current) return;
+
     errorSkipRef.current = 0;
     setPlaying(true);
     if (
@@ -1558,14 +1731,41 @@ function TheatrePlayer() {
       assistantPlaybackPendingRef.current = "";
       recordAssistantTrack(currentFile);
     }
+    if (isBackgroundAudio) return;
+
+    if (event.currentTarget === videoRef.current) {
+      primeBackgroundAudio();
+    }
     resumeAudioContext().catch(err => {
       console.error("Audio context could not resume:", err);
     });
   };
 
-  const handleNativePause = () => {
+  const handleNativePause = (event) => {
+    if (event.currentTarget === backgroundAudioRef.current) {
+      if (!backgroundAudioActiveRef.current) return;
+      if (mediaRef.current !== event.currentTarget) return;
+    }
+
+    if (
+      event.currentTarget === videoRef.current &&
+      isVideo &&
+      (backgroundAudioActiveRef.current || document.visibilityState === "hidden")
+    ) {
+      return;
+    }
+
     setPlaying(false);
     saveCurrentResumePosition();
+
+    if (event.currentTarget === videoRef.current) {
+      const backgroundAudio = backgroundAudioRef.current;
+      if (backgroundAudio && !backgroundAudioActiveRef.current) {
+        backgroundAudio.muted = true;
+        backgroundAudio.volume = 0;
+        backgroundAudio.pause();
+      }
+    }
   };
 
   const saveCurrentResumePosition = () => {
@@ -1582,76 +1782,74 @@ function TheatrePlayer() {
     }
   };
 
-  useLayoutEffect(() => {
-    mediaSessionNavigationRef.current = { playPrevious, playNext };
-  });
+  const resumeVideoInForeground = useCallback(async () => {
+    const video = videoRef.current;
+    const audio = backgroundAudioRef.current;
+    if (!backgroundAudioActiveRef.current || !video || !audio) return;
 
-  useEffect(() => {
-    const mediaSession = navigator.mediaSession;
-    if (
-      !mediaSession ||
-      typeof mediaSession.setActionHandler !== "function" ||
-      isAssistantWindow
-    ) return undefined;
-    if (!mediaSrc) {
-      mediaSession.metadata = null;
-      mediaSession.playbackState = "none";
-      return undefined;
+    const shouldResume = !audio.paused;
+    if (Number.isFinite(audio.currentTime)) {
+      try {
+        video.currentTime = audio.currentTime;
+      } catch (error) {
+        console.warn("Unable to synchronize video with background audio:", error);
+      }
     }
 
-    mediaSession.metadata = typeof window.MediaMetadata === "function"
-      ? new window.MediaMetadata({
-        title: currentFile?.name || currentFileName || "Theatre Player",
-        artist: "Theatre Media Portal",
-        album: "Playlist"
-      })
-      : null;
-    mediaSession.playbackState = playing ? "playing" : "paused";
+    if (!shouldResume) {
+      backgroundAudioActiveRef.current = false;
+      mediaRef.current = video;
+      audio.muted = true;
+      audio.volume = 0;
+      video.muted = backgroundWasMutedRef.current;
+      setPlaying(false);
+      return;
+    }
 
-    const actions = {
-      play: async () => {
-        try {
-          if (!mediaRef.current) return;
-          await resumeAudioContext();
-          await mediaRef.current.play();
-        } catch (error) {
-          console.error("Media Session playback could not start:", error);
+    video.muted = true;
+    backgroundAudioActiveRef.current = false;
+    mediaRef.current = video;
+    try {
+      await video.play();
+      audio.muted = true;
+      audio.volume = 0;
+      audio.pause();
+      video.muted = backgroundWasMutedRef.current;
+      setPlaying(true);
+      setLibraryStatus("Video playback resumed.");
+    } catch (error) {
+      backgroundAudioActiveRef.current = true;
+      mediaRef.current = audio;
+      video.muted = backgroundWasMutedRef.current;
+      audio.muted = backgroundWasMutedRef.current;
+      audio.volume = volume;
+      console.warn("The video could not resume in the foreground:", error);
+      setLibraryStatus("Background audio is still playing. Tap Play to resume the video.");
+    }
+  }, [volume]);
+
+  useEffect(() => {
+    if (!isVideo) return undefined;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        const video = videoRef.current;
+        if (
+          !backgroundAudioActiveRef.current &&
+          (playing || (video && !video.paused))
+        ) {
+          startBackgroundAudioPlayback();
         }
-      },
-      pause: () => mediaRef.current?.pause(),
-      previoustrack: () => mediaSessionNavigationRef.current.playPrevious?.(),
-      nexttrack: () => mediaSessionNavigationRef.current.playNext?.(),
-      seekto: details => {
-        if (mediaRef.current && Number.isFinite(details.seekTime)) {
-          mediaRef.current.currentTime = details.seekTime;
-        }
+      } else if (backgroundAudioActiveRef.current) {
+        resumeVideoInForeground();
       }
     };
-    const registeredActions = [];
 
-    Object.entries(actions).forEach(([action, handler]) => {
-      try {
-        mediaSession.setActionHandler(action, handler);
-        registeredActions.push(action);
-      } catch (error) {
-        if (!(error instanceof TypeError) && error.name !== "NotSupportedError") {
-          console.error(`Unable to register Media Session ${action} action:`, error);
-        }
-      }
-    });
-
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
-      registeredActions.forEach(action => mediaSession.setActionHandler(action, null));
-      mediaSession.metadata = null;
-      mediaSession.playbackState = "none";
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [
-    currentFile?.name,
-    currentFileName,
-    isAssistantWindow,
-    mediaSrc,
-    playing
-  ]);
+  }, [isVideo, playing, resumeVideoInForeground, startBackgroundAudioPlayback]);
 
   const handleTimeUpdate =
     () => {
@@ -1661,6 +1859,22 @@ function TheatrePlayer() {
 
     if (!media)
       return;
+
+    if (
+      media === videoRef.current &&
+      isVideo &&
+      !backgroundAudioActiveRef.current &&
+      backgroundAudioRef.current &&
+      !backgroundAudioRef.current.paused &&
+      Number.isFinite(media.currentTime) &&
+      Math.abs(backgroundAudioRef.current.currentTime - media.currentTime) > 0.35
+    ) {
+      try {
+        backgroundAudioRef.current.currentTime = media.currentTime;
+      } catch (error) {
+        console.warn("Unable to keep background audio synchronized:", error);
+      }
+    }
 
     const percent =
       (
@@ -1700,6 +1914,15 @@ function TheatrePlayer() {
       ) *
       media.duration;
 
+    if (
+      media === videoRef.current &&
+      backgroundAudioRef.current &&
+      !backgroundAudioRef.current.paused &&
+      !backgroundAudioActiveRef.current
+    ) {
+      backgroundAudioRef.current.currentTime = media.currentTime;
+    }
+
     setProgress(
       e.target.value
     );
@@ -1717,6 +1940,85 @@ function TheatrePlayer() {
         .requestFullscreen();
     }
   };
+
+  useLayoutEffect(() => {
+    mediaSessionActionsRef.current = {
+      play: togglePlay,
+      pause: () => mediaRef.current?.pause(),
+      previous: playPrevious,
+      next: playNext,
+      seek: (time) => {
+        if (mediaRef.current && Number.isFinite(time)) {
+          mediaRef.current.currentTime = time;
+        }
+      },
+      seekBy: (offset) => {
+        if (mediaRef.current) {
+          mediaRef.current.currentTime = Math.max(
+            0,
+            Math.min(
+              mediaRef.current.duration || Infinity,
+              mediaRef.current.currentTime + offset
+            )
+          );
+        }
+      }
+    };
+  });
+
+  useEffect(() => {
+    if (isAssistantWindow || !("mediaSession" in navigator)) return undefined;
+
+    const mediaSession = navigator.mediaSession;
+    const title = (currentFile?.name || currentFileName || "Theatre Player")
+      .replace(/\.[^.]+$/, "");
+    if (mediaSrc && typeof window.MediaMetadata === "function") {
+      mediaSession.metadata = new window.MediaMetadata({
+        title,
+        artist: "Theatre Player",
+        album: "Media Portal"
+      });
+    } else {
+      mediaSession.metadata = null;
+    }
+
+    try {
+      mediaSession.playbackState = playing ? "playing" : "paused";
+    } catch (error) {
+      console.warn("Unable to update mobile media playback state:", error);
+    }
+
+    const actions = {
+      play: () => mediaSessionActionsRef.current.play?.(),
+      pause: () => mediaSessionActionsRef.current.pause?.(),
+      previoustrack: () => mediaSessionActionsRef.current.previous?.(),
+      nexttrack: () => mediaSessionActionsRef.current.next?.(),
+      seekto: details => mediaSessionActionsRef.current.seek?.(details.seekTime),
+      seekbackward: details =>
+        mediaSessionActionsRef.current.seekBy?.(-(details.seekOffset || 10)),
+      seekforward: details =>
+        mediaSessionActionsRef.current.seekBy?.(details.seekOffset || 10)
+    };
+
+    Object.entries(actions).forEach(([action, handler]) => {
+      try {
+        mediaSession.setActionHandler(action, handler);
+      } catch (error) {
+        console.debug(`Media session action "${action}" is unavailable:`, error);
+      }
+    });
+
+    return () => {
+      Object.keys(actions).forEach(action => {
+        try {
+          mediaSession.setActionHandler(action, null);
+        } catch (error) {
+          console.debug(`Unable to clear media session action "${action}":`, error);
+        }
+      });
+      mediaSession.metadata = null;
+    };
+  }, [currentFile?.name, currentFileName, isAssistantWindow, mediaSrc, playing]);
 
   // Final cleanup when TheatrePlayer itself is unmounted.
   useEffect(() => {
@@ -1890,7 +2192,7 @@ function TheatrePlayer() {
             onTouchCancel={() => { touchGestureRef.current = null; }}
           >
             <video
-              ref={mediaRef}
+              ref={setVideoElement}
               src={mediaSrc}
               className="media-player"
               crossOrigin={crossOriginAttr}
@@ -1906,10 +2208,27 @@ function TheatrePlayer() {
           </div>
         )}
 
+        {mediaSrc && isVideo && (
+          <audio
+            ref={backgroundAudioRef}
+            src={mediaSrc}
+            crossOrigin={crossOriginAttr}
+            preload="metadata"
+            hidden
+            aria-hidden="true"
+            onPlay={handleNativePlay}
+            onPause={handleNativePause}
+            onCanPlay={handleMediaCanPlay}
+            onTimeUpdate={handleTimeUpdate}
+            onEnded={handleBackgroundAudioEnded}
+            onError={handleBackgroundAudioError}
+          />
+        )}
+
         {/* AUDIO WINDOW */}
         {mediaSrc && !isVideo && (
           <audio
-            ref={mediaRef}
+            ref={setAudioElement}
             src={mediaSrc}
             crossOrigin={crossOriginAttr}
             onPlay={handleNativePlay}

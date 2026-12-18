@@ -36,9 +36,12 @@ function Playlist({
               type="button"
               className={`track track-selector${isCurrent ? " active-track" : ""}`}
               aria-current={isCurrent ? "true" : undefined}
+              aria-label={`${isCurrent ? "Play current track" : "Play"}: ${file.name}`}
               onClick={() => onSelect(index)}
             >
-              <span>{file.name}</span>
+              <span className="track-name">
+                {isCurrent ? "▶ " : ""}{file.name}
+              </span>
             </button>
             <button
               type="button"

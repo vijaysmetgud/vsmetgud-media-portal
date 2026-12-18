@@ -38,7 +38,7 @@
  *   // mediaElement can be either:
  *   // <video> or <audio>
  *
- *   button.onclick = () => engine.enable('cinema');
+ *   button.onclick = () => engine.enable('stadium');
  *   engine.setPreset('music');
  *   engine.setParam('bass', 0.8);
  *   engine.setOutputMode('headphones');

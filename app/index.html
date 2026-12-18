@@ -295,6 +295,20 @@ header {
     transition:0.3s;
 }
 
+.nav-radio-btn {
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+}
+
+.nav-radio-btn input {
+    width:16px;
+    height:16px;
+    margin:0;
+    accent-color:#fff;
+    cursor:pointer;
+}
+
 .nav-btn:hover {
     transform:scale(1.08);
     box-shadow:0 8px 25px rgba(37,99,235,0.8);
@@ -1572,8 +1586,18 @@ DEVOPS RECORDINGS
 </button>
 
 <button class="nav-btn" onclick="loadCategory('4.LearningThoughts-BEGINNERS TUTORIALS----', this)">
-LT-BEGINNER DEVOPS VIDEOS
+LT-BEGINNER-DEVOPS
 </button>
+
+<label class="nav-btn nav-radio-btn">
+    <input
+        type="radio"
+        name="categorySelection"
+        value="4.LearningThoughts-BEGINNERS TUTORIALS----"
+        aria-label="Select LT-BEGINNER-DEVOPS"
+        onchange="loadCategory(this.value, this.parentElement)">
+    LT-BEGINNER-DEVOPS
+</label>
 
 <button class="nav-btn" onclick="loadCategory('6.EBOOKS-DOWNLOAD-LINKEDIN', this)">
 LINKEDIN EBOOKS
@@ -4099,6 +4123,11 @@ function loadCategory(folder, element) {
     // Highlight selected category
     document.querySelectorAll(".nav-btn")
         .forEach(btn => btn.classList.remove("active"));
+
+    document.querySelectorAll('input[name="categorySelection"]')
+        .forEach(radio => {
+            radio.checked = radio.value === folder;
+        });
 
     if (element) {
         element.classList.add("active");

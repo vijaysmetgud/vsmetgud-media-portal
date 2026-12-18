@@ -14,6 +14,7 @@ import { SurroundEngine } from './surround-engine.js';
  */
 
 const PRESETS = [
+  ['stadium', '🏟 Stadium'],
   ['cinema', '🎬 Cinema'],
   ['music', '🎵 Music'],
   ['dialogue', '🗣 Dialogue'],
