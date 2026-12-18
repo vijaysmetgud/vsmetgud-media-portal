@@ -2,7 +2,7 @@ replicaCount: 1
 
 image:
   repository: vsmetgud/media-portal
-  tag: "172e2ee6cf26628764088a649d89ebc3cef9a046"
+  tag: "d4c41384fac9b828c65faf10c241d9c0c12c014a"
   pullPolicy: IfNotPresent
 
 service:
