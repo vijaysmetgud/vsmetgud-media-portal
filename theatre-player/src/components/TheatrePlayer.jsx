@@ -240,6 +240,10 @@ function TheatrePlayer() {
   const autoplayOnLoadRef = useRef(false);
   const resumePositionAppliedRef = useRef(false);
   const lastResumeSaveRef = useRef(0);
+  const mediaSessionNavigationRef = useRef({
+    playPrevious: null,
+    playNext: null
+  });
 
   const persistPlaybackQueue = (tracks, index) => {
     if (!libraryLoaded || isAssistantWindow) return;
@@ -1577,6 +1581,77 @@ function TheatrePlayer() {
       setLibraryStatus("Could not save playback position. Check browser storage.");
     }
   };
+
+  useLayoutEffect(() => {
+    mediaSessionNavigationRef.current = { playPrevious, playNext };
+  });
+
+  useEffect(() => {
+    const mediaSession = navigator.mediaSession;
+    if (
+      !mediaSession ||
+      typeof mediaSession.setActionHandler !== "function" ||
+      isAssistantWindow
+    ) return undefined;
+    if (!mediaSrc) {
+      mediaSession.metadata = null;
+      mediaSession.playbackState = "none";
+      return undefined;
+    }
+
+    mediaSession.metadata = typeof window.MediaMetadata === "function"
+      ? new window.MediaMetadata({
+        title: currentFile?.name || currentFileName || "Theatre Player",
+        artist: "Theatre Media Portal",
+        album: "Playlist"
+      })
+      : null;
+    mediaSession.playbackState = playing ? "playing" : "paused";
+
+    const actions = {
+      play: async () => {
+        try {
+          if (!mediaRef.current) return;
+          await resumeAudioContext();
+          await mediaRef.current.play();
+        } catch (error) {
+          console.error("Media Session playback could not start:", error);
+        }
+      },
+      pause: () => mediaRef.current?.pause(),
+      previoustrack: () => mediaSessionNavigationRef.current.playPrevious?.(),
+      nexttrack: () => mediaSessionNavigationRef.current.playNext?.(),
+      seekto: details => {
+        if (mediaRef.current && Number.isFinite(details.seekTime)) {
+          mediaRef.current.currentTime = details.seekTime;
+        }
+      }
+    };
+    const registeredActions = [];
+
+    Object.entries(actions).forEach(([action, handler]) => {
+      try {
+        mediaSession.setActionHandler(action, handler);
+        registeredActions.push(action);
+      } catch (error) {
+        if (!(error instanceof TypeError) && error.name !== "NotSupportedError") {
+          console.error(`Unable to register Media Session ${action} action:`, error);
+        }
+      }
+    });
+
+    return () => {
+      registeredActions.forEach(action => mediaSession.setActionHandler(action, null));
+      mediaSession.metadata = null;
+      mediaSession.playbackState = "none";
+    };
+  }, [
+    currentFile?.name,
+    currentFileName,
+    isAssistantWindow,
+    mediaSrc,
+    playing
+  ]);
 
   const handleTimeUpdate =
     () => {

@@ -90,7 +90,7 @@ const PRESETS = {
   },
 
   stadium: {
-    bass: 0.55,
+    bass: 0.75,
     space: 0.85,
     height: 0.75,
     dialogue: 0.25,
@@ -248,7 +248,7 @@ export class SurroundEngine {
     this.preset = 'off';
 
     this.params = {
-      ...PRESETS.cinema
+      ...PRESETS.stadium
     };
 
     // Detected source layout:
@@ -287,7 +287,7 @@ export class SurroundEngine {
     return this;
   }
 
-  async enable(preset = 'cinema') {
+  async enable(preset = 'stadium') {
 
     this._ensure();
 
@@ -1287,13 +1287,13 @@ export class SurroundEngine {
         if (!this.ctx) return;
 
         if (this._autoStart && this.preset === 'off') {
-          this.enable('cinema').then(
+          this.enable('stadium').then(
             () => {
               this._autoStart = false;
             },
             (error) => {
               console.error(
-                'Unable to enable default Cinema surround:',
+                'Unable to enable default Stadium surround:',
                 error
               );
             }

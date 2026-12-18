@@ -38,9 +38,7 @@ function Playlist({
               aria-current={isCurrent ? "true" : undefined}
               onClick={() => onSelect(index)}
             >
-              <span style={{ fontStyle: "italic" }}>
-                {isCurrent ? "▶ " : ""}{file.name}
-              </span>
+              <span>{file.name}</span>
             </button>
             <button
               type="button"

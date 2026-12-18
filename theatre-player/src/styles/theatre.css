@@ -958,6 +958,14 @@ input[type="file"] {
   font: inherit;
 }
 
+.track-selector > span {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 15px;
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
 .track:focus-visible {
   outline: 2px solid #c4b5fd;
   outline-offset: 2px;
