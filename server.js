@@ -713,6 +713,20 @@ function getAuthenticatedUser(req) {
     return req.session.user;
 }
 
+function requireAdmin(req, res) {
+    const user = getAuthenticatedUser(req);
+
+    if (!user || user.role !== 'admin') {
+        res.status(403).json({
+            success: false,
+            error: 'Admin access required'
+        });
+        return false;
+    }
+
+    return true;
+}
+
 // ============================================================
 // GLOBAL MEDIA PAYWALL - GET
 // ============================================================
@@ -1257,6 +1271,10 @@ app.post('/api/visitor', (req, res) => {
 
 app.get('/api/visitor-stats', (req, res) => {
 
+  if (!requireAdmin(req, res)) {
+    return;
+  }
+
   try {
 
     const totalRow =
@@ -1317,6 +1335,10 @@ app.get('/api/visitor-stats', (req, res) => {
 });
 
 app.get('/api/visitors', (req, res) => {
+
+  if (!requireAdmin(req, res)) {
+    return;
+  }
 
   try {
 
@@ -1528,6 +1550,10 @@ app.post('/api/log-activity', (req, res) => {
 });
 
 app.get('/api/activity-report', (req, res) => {
+  if (!requireAdmin(req, res)) {
+    return;
+  }
+
   try {
     const { sql, params } = getActivityQueryFilters(req);
     const rows = db.prepare(sql).all(...params);
@@ -1546,6 +1572,10 @@ app.get('/api/activity-report', (req, res) => {
 });
 
 app.get('/api/activity-report.xlsx', async (req, res) => {
+  if (!requireAdmin(req, res)) {
+    return;
+  }
+
   try {
     const ExcelJS = require('exceljs');
     const { sql, params } = getActivityQueryFilters(req);

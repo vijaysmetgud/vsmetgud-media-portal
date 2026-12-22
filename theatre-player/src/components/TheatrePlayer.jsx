@@ -17,6 +17,7 @@ const MEDIA_DB_NAME = "theatre-media-library";
 const MEDIA_STORE_NAME = "tracks";
 const RECENT_ASSISTANT_TRACKS_KEY = "theatreRecentAssistantTracks";
 const MAX_RECENT_ASSISTANT_TRACKS = 12;
+const MAX_VOLUME_PREAMP = 3.5;
 
 const VIDEO_EXT_PATTERN = /\.(mp4|m4v|mkv|webm|mov|avi)$/i;
 // Same-origin by default. Set window.THEATRE_PORTAL_ORIGIN (or ?portal=https://...)
@@ -170,6 +171,12 @@ function TheatrePlayer() {
   const sourceElementRef =
     useRef(null);
 
+  const volumeGainRef =
+    useRef(null);
+
+  const audioBoostGainRef =
+    useRef(null);
+
   const setupAudioRef = useRef(null);
 
   const surroundEngineRef =
@@ -234,6 +241,17 @@ function TheatrePlayer() {
   const [volume,
     setVolume] =
     useState(1);
+  const volumeRef = useRef(1);
+  const [audioBoostDb, setAudioBoostDb] = useState(6);
+  const audioBoostDbRef = useRef(6);
+  const [threeDTheme, setThreeDTheme] = useState(() => {
+    try {
+      return localStorage.getItem("theatre3dTheme") === "true";
+    } catch (error) {
+      console.error("Unable to read Theatre theme preference:", error);
+      return false;
+    }
+  });
   const [gestureControlsEnabled, setGestureControlsEnabled] = useState(false);
   
   const [mediaSrc, setMediaSrc] = useState(() =>
@@ -253,11 +271,14 @@ function TheatrePlayer() {
       : "Load audio or video songs into the playlist, then say or type a song name."
   );
   const [assistantTranscript, setAssistantTranscript] = useState("");
+  const [assistantSearchResults, setAssistantSearchResults] = useState([]);
   const [isListening, setIsListening] = useState(false);
   const recognitionRef = useRef(null);
   const assistantWindowRef = useRef(null);
   const handleAssistantCommandRef = useRef(null);
+  const handleAssistantResultSelectionRef = useRef(null);
   const assistantPlaybackPendingRef = useRef("");
+  const assistantSearchResultsRef = useRef([]);
   const touchGestureRef = useRef(null);
   const autoplayOnLoadRef = useRef(false);
   const resumePositionAppliedRef = useRef(false);
@@ -440,6 +461,16 @@ function TheatrePlayer() {
     }
   };
 
+  const sendAssistantSearchResults = (results) => {
+    const assistantWindow = assistantWindowRef.current;
+    if (assistantWindow && !assistantWindow.closed) {
+      assistantWindow.postMessage(
+        { type: "theatre-voice-search-results", results },
+        window.location.origin
+      );
+    }
+  };
+
   const playAssistantTrack = async () => {
     if (!mediaRef.current || !mediaSrc) {
       throw new Error("No media is loaded.");
@@ -447,6 +478,51 @@ function TheatrePlayer() {
     await resumeAudioContext();
     await mediaRef.current.play();
     setPlaying(true);
+  };
+
+  const playAssistantFile = async (file) => {
+    const playlistIndex = playlist.findIndex(
+      track => getTrackId(track) === getTrackId(file)
+    );
+
+    if (playlistIndex < 0) {
+      assistantPlaybackPendingRef.current = getTrackId(file);
+      const updatedPlaylist = [...playlist, file];
+      selectPlaylistTrack(updatedPlaylist, updatedPlaylist.length - 1, true);
+      sendAssistantStatus(`Playing ${file.name}.`);
+      return;
+    }
+
+    if (playlistIndex === currentIndex) {
+      try {
+        await playAssistantTrack();
+        recordAssistantTrack(file);
+        sendAssistantStatus(`Playing ${file.name}.`);
+      } catch (err) {
+        console.error("Voice assistant playback failed:", err);
+        sendAssistantStatus("I couldn't start playback. Try selecting the song again.");
+      }
+      return;
+    }
+
+    assistantPlaybackPendingRef.current = getTrackId(file);
+    playTrackAtIndex(playlistIndex);
+    sendAssistantStatus(`Playing ${file.name}.`);
+  };
+
+  const handleAssistantResultSelection = async (trackId) => {
+    const match = assistantSearchResultsRef.current.find(
+      result => getTrackId(result.file) === trackId
+    );
+
+    if (!match) {
+      sendAssistantStatus("That search result is no longer available. Search again.");
+      return;
+    }
+
+    assistantSearchResultsRef.current = [];
+    sendAssistantSearchResults([]);
+    await playAssistantFile(match.file);
   };
 
   const handleAssistantCommand = async (rawCommand) => {
@@ -462,6 +538,7 @@ function TheatrePlayer() {
         return;
       }
 
+      setAssistantSearchResults([]);
       setAssistantStatus("Sending your request to the Theatre player...");
       window.opener.postMessage(
         { type: "theatre-voice-command", command },
@@ -469,6 +546,9 @@ function TheatrePlayer() {
       );
       return;
     }
+
+    assistantSearchResultsRef.current = [];
+    sendAssistantSearchResults([]);
 
     const normalizedCommand = command.toLowerCase().replace(/[.!?,]/g, "").trim();
     const sayStatus = (message) => {
@@ -562,42 +642,21 @@ function TheatrePlayer() {
       return;
     }
 
-    if (matches.length > 1 && matches[0].score === matches[1].score) {
-      sayStatus(`I found more than one song matching "${requestedTitle}". Please be more specific.`);
+    if (matches.length > 1) {
+      assistantSearchResultsRef.current = matches;
+      sendAssistantSearchResults(
+        matches.map(({ file }) => ({ id: getTrackId(file), name: file.name }))
+      );
+      sayStatus(`I found ${matches.length} files matching "${requestedTitle}". Choose one from the list.`);
       return;
     }
 
-    const match = matches[0];
-    const playlistIndex = playlist.findIndex(
-      file => getTrackId(file) === getTrackId(match.file)
-    );
-    if (playlistIndex < 0) {
-      assistantPlaybackPendingRef.current = getTrackId(match.file);
-      const updatedPlaylist = [...playlist, match.file];
-      selectPlaylistTrack(updatedPlaylist, updatedPlaylist.length - 1, true);
-      sayStatus(`Playing ${match.file.name}.`);
-      return;
-    }
-
-    if (playlistIndex === currentIndex) {
-      try {
-        await playAssistantTrack();
-        recordAssistantTrack(match.file);
-        sayStatus(`Playing ${match.file.name}.`);
-      } catch (err) {
-        console.error("Voice assistant playback failed:", err);
-        sayStatus("I couldn't start playback. Try selecting the song again.");
-      }
-      return;
-    }
-
-    assistantPlaybackPendingRef.current = getTrackId(match.file);
-    playTrackAtIndex(playlistIndex);
-    sayStatus(`Playing ${match.file.name}.`);
+    await playAssistantFile(matches[0].file);
   };
 
   useLayoutEffect(() => {
     handleAssistantCommandRef.current = handleAssistantCommand;
+    handleAssistantResultSelectionRef.current = handleAssistantResultSelection;
   });
 
   useEffect(() => {
@@ -608,13 +667,28 @@ function TheatrePlayer() {
         if (
           event.origin !== window.location.origin ||
           event.source !== window.opener ||
-          event.data?.type !== "theatre-voice-status" ||
-          typeof event.data.message !== "string"
+          !event.data
         ) {
           return;
         }
-        setAssistantStatus(event.data.message);
-        speakAssistantResponse(event.data.message);
+
+        if (
+          event.data.type === "theatre-voice-status" &&
+          typeof event.data.message === "string"
+        ) {
+          setAssistantStatus(event.data.message);
+          speakAssistantResponse(event.data.message);
+        } else if (
+          event.data.type === "theatre-voice-search-results" &&
+          Array.isArray(event.data.results) &&
+          event.data.results.every(result =>
+            result &&
+            typeof result.id === "string" &&
+            typeof result.name === "string"
+          )
+        ) {
+          setAssistantSearchResults(event.data.results);
+        }
       };
 
       window.addEventListener("message", handleParentMessage);
@@ -651,6 +725,11 @@ function TheatrePlayer() {
         typeof event.data.command === "string"
       ) {
         handleAssistantCommandRef.current?.(event.data.command);
+      } else if (
+        event.data?.type === "theatre-voice-result-selected" &&
+        typeof event.data.trackId === "string"
+      ) {
+        handleAssistantResultSelectionRef.current?.(event.data.trackId);
       }
     };
 
@@ -679,6 +758,20 @@ function TheatrePlayer() {
       return;
     }
     assistantWindowRef.current = assistantWindow;
+  };
+
+  const selectAssistantSearchResult = (result) => {
+    if (!window.opener || window.opener.closed) {
+      setAssistantStatus("The Theatre player window is not connected. Reopen the assistant from the player.");
+      return;
+    }
+
+    setAssistantSearchResults([]);
+    setAssistantStatus(`Requesting ${result.name}...`);
+    window.opener.postMessage(
+      { type: "theatre-voice-result-selected", trackId: result.id },
+      window.location.origin
+    );
   };
 
   const submitAssistantCommand = (event) => {
@@ -751,12 +844,22 @@ function TheatrePlayer() {
 
   // volume
   useEffect(() => {
+    volumeRef.current = volume;
+    const media = mediaRef.current;
+    const hasAudioGraph = media &&
+      sourceElementRef.current === media &&
+      audioContextRef.current &&
+      volumeGainRef.current;
 
-    if (mediaRef.current) {
-
-      mediaRef.current.volume =
-        volume;
-
+    if (hasAudioGraph) {
+      media.volume = 1;
+      volumeGainRef.current.gain.setTargetAtTime(
+        volume * MAX_VOLUME_PREAMP,
+        audioContextRef.current.currentTime,
+        0.02
+      );
+    } else if (media) {
+      media.volume = volume;
     }
 
     if (
@@ -769,6 +872,28 @@ function TheatrePlayer() {
     }
 
   }, [volume]);
+
+  useEffect(() => {
+    audioBoostDbRef.current = audioBoostDb;
+    const audioBoostGain = audioBoostGainRef.current;
+    const audioContext = audioContextRef.current;
+
+    if (audioBoostGain && audioContext) {
+      audioBoostGain.gain.setTargetAtTime(
+        Math.pow(10, audioBoostDb / 20),
+        audioContext.currentTime,
+        0.02
+      );
+    }
+  }, [audioBoostDb]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("theatre3dTheme", String(threeDTheme));
+    } catch (error) {
+      console.error("Unable to save Theatre theme preference:", error);
+    }
+  }, [threeDTheme]);
 
   // Revoke each generated URL after the media source changes or the player unmounts.
   useEffect(() => {
@@ -832,6 +957,8 @@ function TheatrePlayer() {
     audioContextRef.current = null;
     sourceRef.current = null;
     sourceElementRef.current = null;
+    volumeGainRef.current = null;
+    audioBoostGainRef.current = null;
 
     const audioContext =
       new window.AudioContext();
@@ -846,6 +973,13 @@ function TheatrePlayer() {
      */
     const source =
       audioContext.createMediaElementSource(media);
+
+    const volumeGain =
+      audioContext.createGain();
+
+    // Boost low-level tracks before the downstream compressor and limiter.
+    volumeGain.gain.value =
+      volumeRef.current * MAX_VOLUME_PREAMP;
 
     // bass
     const bass =
@@ -879,16 +1013,19 @@ function TheatrePlayer() {
     const masterGain =
       audioContext.createGain();
 
-    masterGain.gain.value = 0.8; // was 1.5: the boost clipped at high volume
+    masterGain.gain.value = 1;
 
     const compressor =
       audioContext.createDynamicsCompressor();
 
-    compressor.threshold.value = -20;
-    compressor.knee.value = 20;
-    compressor.ratio.value = 4;
+    compressor.threshold.value = -6;
+    compressor.knee.value = 6;
+    compressor.ratio.value = 2;
     compressor.attack.value = 0.003;
     compressor.release.value = 0.25;
+
+    const audioBoostGain = audioContext.createGain();
+    audioBoostGain.gain.value = Math.pow(10, audioBoostDbRef.current / 20);
 
     const splitter =
       audioContext.createChannelSplitter(2);
@@ -916,11 +1053,13 @@ function TheatrePlayer() {
 
     analyser.fftSize = 128;
 
-    source.connect(bass);
+    source.connect(volumeGain);
+    volumeGain.connect(bass);
     bass.connect(vocal);
     vocal.connect(treble);
     treble.connect(compressor);
-    compressor.connect(splitter);
+    compressor.connect(audioBoostGain);
+    audioBoostGain.connect(splitter);
 
     splitter.connect(leftDelay, 0);
     splitter.connect(rightDelay, 1);
@@ -1040,6 +1179,9 @@ function TheatrePlayer() {
     analyserRef.current = analyser;
     sourceRef.current = source;
     sourceElementRef.current = media;
+    volumeGainRef.current = volumeGain;
+    audioBoostGainRef.current = audioBoostGain;
+    media.volume = 1;
     surroundEngineRef.current = engine;
     setSurroundEngine(engine);
 
@@ -2048,6 +2190,8 @@ function TheatrePlayer() {
       surroundEngineRef.current = null;
       sourceRef.current = null;
       sourceElementRef.current = null;
+      volumeGainRef.current = null;
+      audioBoostGainRef.current = null;
       audioContextRef.current = null;
     };
   }, []);
@@ -2066,7 +2210,7 @@ function TheatrePlayer() {
           </button>
         </div>
         <p className="assistant-intro">
-          Ask the Theatre player to play an audio or video song from its loaded playlist.
+          Ask the Theatre player to find or play an audio or video song. Choose from the list when there are multiple matches.
         </p>
         <button
           type="button"
@@ -2094,6 +2238,23 @@ function TheatrePlayer() {
             <b>You said:</b> {assistantTranscript}
           </div>
         )}
+        {assistantSearchResults.length > 0 && (
+          <section className="assistant-search-results" aria-label="Matching audio files">
+            <h2>Matching files ({assistantSearchResults.length})</h2>
+            <ul>
+              {assistantSearchResults.map(result => (
+                <li key={result.id}>
+                  <button
+                    type="button"
+                    onClick={() => selectAssistantSearchResult(result)}
+                  >
+                    {result.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <div className="assistant-examples">
           Try: “play song name”, “pause”, “resume”, “next song”, or “previous song”.
         </div>
@@ -2101,7 +2262,7 @@ function TheatrePlayer() {
     </main>
   ) : (
 
-    <div className="theatre-container">
+    <div className={`theatre-container${threeDTheme ? " theme-3d" : ""}`}>
 
       {/* PLAYER AREA */}
       <div className="player-area">
@@ -2109,6 +2270,15 @@ function TheatrePlayer() {
         <h1 className="title">
           🎬 THEATRE MEDIA PLAYER
         </h1>
+
+        <button
+          type="button"
+          className="theme-toggle"
+          aria-pressed={threeDTheme}
+          onClick={() => setThreeDTheme(theme => !theme)}
+        >
+          3D Animated Theme: {threeDTheme ? "On" : "Off"}
+        </button>
 
         <input
           type="file"
@@ -2258,6 +2428,8 @@ function TheatrePlayer() {
             seek={seek}
             volume={volume}
             setVolume={setVolume}
+            audioBoostDb={audioBoostDb}
+            setAudioBoostDb={setAudioBoostDb}
             fullscreen={fullscreen}
           />
         )}

@@ -25,18 +25,11 @@ jobs:
         with:
           fetch-depth: 0
       
-      - name: Clean Old Dependencies
-        run: |
-          rm -rf node_modules package-lock.json
-
-      - name: Install Updated Dependencies
-        run: npm install
-
-      - name: Deduplicate Dependencies
-        run: npm dedupe
+      - name: Install Locked Dependencies
+        run: npm ci
 
       - name: Run npm audit
-        run: npm audit --audit-level=critical || true
+        run: npm audit --audit-level=high
       
       # - name: Debug SonarQube URL
       #   run: |

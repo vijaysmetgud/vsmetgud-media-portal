@@ -296,29 +296,25 @@ header {
 }
 
 .nav-radio-btn {
+    position:relative;
     display:inline-flex;
     align-items:center;
-    gap:8px;
 }
 
 .nav-radio-btn input {
-    appearance:none;
-    width:18px;
-    height:18px;
-    margin:0;
-    flex:0 0 auto;
-    border:2px solid #fff;
-    border-radius:50%;
-    background:transparent;
-    cursor:pointer;
+    position:absolute;
+    width:1px;
+    height:1px;
+    margin:-1px;
+    padding:0;
+    overflow:hidden;
+    clip:rect(0,0,0,0);
+    clip-path:inset(50%);
+    white-space:nowrap;
+    border:0;
 }
 
-.nav-radio-btn input:checked {
-    background:#fff;
-    box-shadow:inset 0 0 0 4px #1d4ed8;
-}
-
-.nav-radio-btn input:focus-visible {
+.nav-radio-btn:focus-within {
     outline:2px solid #facc15;
     outline-offset:3px;
 }
@@ -1143,6 +1139,18 @@ body.light .metric h3 {
         </button>
 
         <div id="adminUploadStatus" style="margin-top:12px; color:#cbd5e1; min-height:22px;"></div>
+    </div>
+
+    <div id="mediaPaywallPanelToggleContainer" style="display:none;">
+        <button
+            id="mediaPaywallPanelToggle"
+            type="button"
+            aria-expanded="false"
+            aria-controls="mediaPaywallPanel"
+            onclick="toggleMediaPaywallPanel()"
+        >
+            Show Paywall Settings
+        </button>
     </div>
 
     <div id="mediaPaywallPanel" class="media-paywall-panel" style="display:none; margin:20px auto; max-width:1000px; background:rgba(15,23,42,0.88); border:1px solid rgba(148,163,184,0.25); border-radius:18px; padding:18px;">
@@ -2345,6 +2353,47 @@ function isAdminUser() {
            currentUser.role === 'admin';
 }
 
+const MEDIA_PAYWALL_PANEL_COLLAPSED_KEY = 'mediaPaywallPanelCollapsed';
+
+function isMediaPaywallPanelCollapsed() {
+    try {
+        return localStorage.getItem(MEDIA_PAYWALL_PANEL_COLLAPSED_KEY) !== 'false';
+    } catch (error) {
+        console.error('Unable to read media paywall panel preference:', error);
+        return true;
+    }
+}
+
+function setMediaPaywallPanelCollapsed(collapsed) {
+    const panel = document.getElementById('mediaPaywallPanel');
+    const container = document.getElementById('mediaPaywallPanelToggleContainer');
+    const toggle = document.getElementById('mediaPaywallPanelToggle');
+    const admin = isAdminUser();
+
+    if (!panel || !container || !toggle) return;
+
+    container.style.display = admin ? 'flex' : 'none';
+    panel.style.display = admin && !collapsed ? 'block' : 'none';
+    toggle.setAttribute('aria-expanded', String(admin && !collapsed));
+    toggle.textContent = collapsed ? 'Show Paywall Settings' : 'Hide Paywall Settings';
+}
+
+function toggleMediaPaywallPanel() {
+    if (!isAdminUser()) return;
+
+    const panel = document.getElementById('mediaPaywallPanel');
+    if (!panel) return;
+
+    const collapsed = panel.style.display !== 'none';
+    setMediaPaywallPanelCollapsed(collapsed);
+
+    try {
+        localStorage.setItem(MEDIA_PAYWALL_PANEL_COLLAPSED_KEY, String(collapsed));
+    } catch (error) {
+        console.error('Unable to save media paywall panel preference:', error);
+    }
+}
+
 async function getMediaPaywallEnabled() {
 
     try {
@@ -2956,7 +3005,7 @@ function showMediaPaywallModal(
             line-height:1.6;
         ">
             Scan the QR code and pay a minimum of
-            <strong>₹10 INR</strong>
+            <strong>₹1000 INR</strong>
             before you can
             ${safeAction}
             this media file.
@@ -3663,10 +3712,7 @@ function showMainContent() {
         activityReportPanel.style.display = isAdminUser() ? 'block' : 'none';
     }
 
-    const mediaPaywallPanel = document.getElementById('mediaPaywallPanel');
-    if (mediaPaywallPanel) {
-        mediaPaywallPanel.style.display = isAdminUser() ? 'block' : 'none';
-    }
+    setMediaPaywallPanelCollapsed(isMediaPaywallPanelCollapsed());
 
     const adminQrDisplay = document.getElementById('adminQrDisplay');
     const adminQrToggle = document.getElementById('adminQrToggle');

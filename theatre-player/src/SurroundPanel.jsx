@@ -16,6 +16,8 @@ import { SurroundEngine } from './surround-engine.js';
 const PRESETS = [
   ['stadium', '🏟 Stadium'],
   ['cinema', '🎬 Cinema'],
+  ['atmos', 'Atmos-style (virtual)'],
+  ['dolbyTheatre', 'Dolby Digital Theatre'],
   ['music', '🎵 Music'],
   ['dialogue', '🗣 Dialogue'],
   ['night', '🌙 Night']
@@ -204,6 +206,11 @@ export default function SurroundPanel({
                   Off
                 </button>
               </div>
+
+              <p style={css.status}>
+                Atmos-style and Dolby Digital Theatre are virtual DSP effects;
+                they do not decode Dolby Atmos or Dolby Digital bitstreams.
+              </p>
 
               <select
                 style={css.select}

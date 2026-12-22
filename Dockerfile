@@ -27,10 +27,11 @@ RUN apk add --no-cache \
     curl \
     bash
 
-# Install kubectl
-RUN curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" && \
-    chmod +x kubectl && \
-    mv kubectl /usr/local/bin/
+# Install a pinned kubectl release and verify its official checksum.
+RUN curl -fsSLo kubectl https://dl.k8s.io/release/v1.38.0/bin/linux/amd64/kubectl && \
+    echo "1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd  kubectl" | sha256sum -c - && \
+    install -m 0755 kubectl /usr/local/bin/kubectl && \
+    rm kubectl
 
 COPY --from=builder /usr/src/app ./
 

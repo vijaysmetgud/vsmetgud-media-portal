@@ -1491,6 +1491,23 @@ audio {
    MEDIA ACCESS PAYWALL (compact, never overlaps TIME / DATE)
    ========================================================= */
 
+#mediaPaywallPanelToggleContainer {
+    box-sizing: border-box;
+    width: min(600px, calc(100% - 360px));
+    margin: 4px auto 0 max(340px, calc(50% - 300px));
+    justify-content: flex-end;
+}
+
+#mediaPaywallPanelToggle {
+    padding: 4px 8px;
+    border: 1px solid rgba(148, 163, 184, 0.4);
+    border-radius: 8px;
+    background: rgba(30, 41, 59, 0.9);
+    color: #f8fafc;
+    cursor: pointer;
+    font-size: 11px;
+}
+
 #mediaPaywallPanel.media-paywall-panel {
     box-sizing: border-box;
     width: min(600px, calc(100% - 360px));
@@ -1541,6 +1558,11 @@ audio {
     #mediaPaywallPanel.media-paywall-panel {
         width: auto;
         margin: 8px 10px !important;
+    }
+
+    #mediaPaywallPanelToggleContainer {
+        width: auto;
+        margin: 4px 10px 0;
     }
 }
 

@@ -97,6 +97,22 @@ const PRESETS = {
     night: false
   },
 
+  atmos: {
+    bass: 0.70,
+    space: 1.00,
+    height: 1.00,
+    dialogue: 0.45,
+    night: false
+  },
+
+  dolbyTheatre: {
+    bass: 0.85,
+    space: 0.82,
+    height: 0.68,
+    dialogue: 0.75,
+    night: false
+  },
+
   acoustic: {
     bass: 0.30,
     space: 0.20,
@@ -130,7 +146,7 @@ const HRTF_POSITIONS = {
 };
 
 
-const MASTER_LEVEL = 0.55; // headroom: summed surround buses were clipping at high volume
+const MASTER_LEVEL = 0.7;
 
 
 /* -------------------------------------------------------------------------- */
@@ -248,7 +264,7 @@ export class SurroundEngine {
     this.preset = 'off';
 
     this.params = {
-      ...PRESETS.stadium
+      ...PRESETS.cinema
     };
 
     // Detected source layout:
@@ -287,7 +303,7 @@ export class SurroundEngine {
     return this;
   }
 
-  async enable(preset = 'stadium') {
+  async enable(preset = 'cinema') {
 
     this._ensure();
 
@@ -1113,7 +1129,7 @@ export class SurroundEngine {
 
 
     this.reverbWet =
-      g(0.2);
+      g(0.26);
 
 
     revIn.connect(
@@ -1287,13 +1303,13 @@ export class SurroundEngine {
         if (!this.ctx) return;
 
         if (this._autoStart && this.preset === 'off') {
-          this.enable('stadium').then(
+          this.enable('cinema').then(
             () => {
               this._autoStart = false;
             },
             (error) => {
               console.error(
-                'Unable to enable default Stadium surround:',
+                'Unable to enable default Cinema surround:',
                 error
               );
             }
@@ -2188,7 +2204,7 @@ export class SurroundEngine {
 
     set(
       this.reverbWet.gain,
-      0.03 + 0.16 * space
+      0.04 + 0.22 * space
     );
 
 
@@ -2196,13 +2212,13 @@ export class SurroundEngine {
 
     set(
       this.busTL.gain,
-      height * 0.6
+      height * 0.8
     );
 
 
     set(
       this.busTR.gain,
-      height * 0.6
+      height * 0.8
     );
 
 
@@ -2211,16 +2227,15 @@ export class SurroundEngine {
     this.comp.threshold.value =
       night
         ? -32
-        : -22;
+        : -8;
 
 
     this.comp.ratio.value =
       night
         ? 8
-        : 3.5;
+        : 2;
 
-
-    this.comp.knee.value = 20;
+    this.comp.knee.value = night ? 20 : 8;
 
     this.comp.attack.value = 0.01;
 
