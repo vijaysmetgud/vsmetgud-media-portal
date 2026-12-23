@@ -73,6 +73,14 @@ function configureAnalyser(analyser, smoothingTimeConstant = 0.85) {
   analyser.smoothingTimeConstant = smoothingTimeConstant;
 }
 
+function getDarkBarHue(hue) {
+  const normalizedHue = ((hue % 360) + 360) % 360;
+  if (normalizedHue >= 45 && normalizedHue <= 75) {
+    return normalizedHue < 60 ? 40 : 90;
+  }
+  return normalizedHue;
+}
+
 function EqualizerPanel({ bass, vocal, treble, analyser, delay, feedback, leftDelay, rightDelay, currentFile, playPrevious, playPause, playNext, playing, progress, seek, volume, setVolume, audioBoostDb, setAudioBoostDb, fullscreen }) {
   const canvasRef = useRef(null);
   const [activeMode, setActiveMode] = useState("surround");
@@ -101,19 +109,21 @@ function EqualizerPanel({ bass, vocal, treble, analyser, delay, feedback, leftDe
       analyser,
       visualizerStyle === "neon" || visualizerStyle === "fireworks"
         ? 0.35
-        : visualizerStyle === "spectrum" ? 0.55 : 0.08
+        : visualizerStyle === "spectrum" ? 0.55
+          : visualizerStyle === "classic" ? 0.55 : 0.85
     );
     const bufferLength = analyser.frequencyBinCount;
     const dataArray = new Uint8Array(bufferLength);
     const neonLevels = new Float32Array(48);
     const spectrumLevels = new Float32Array(100);
     const classicLevels = new Float32Array(bufferLength);
-    const classicBarWeights = new Float32Array(bufferLength);
+    const classicBeatLevels = new Float32Array(bufferLength);
     const classicBarHeights = new Float32Array(bufferLength);
     const fireParticles = [];
     const barFireParticles = [];
     const rockets = [];
     const fireworksSparks = [];
+    const barDanceSpeed = 0.65;
     let previousEnergy = 0;
     let lastLaunchTime = 0;
     let animationId;
@@ -131,7 +141,7 @@ function EqualizerPanel({ bass, vocal, treble, analyser, delay, feedback, leftDe
         const barWidth = canvas.width / columns - gap;
         const bottom = canvas.height - 8;
         const peakLevel = Math.max(0.001, ...neonLevels);
-        const time = performance.now() / 1000;
+        const time = (performance.now() / 1000) * barDanceSpeed;
         const danceCycle = Math.floor(time);
         const danceStyle = danceCycle % 3;
         const previousStyle = (danceStyle + 2) % 3;
@@ -153,7 +163,7 @@ function EqualizerPanel({ bass, vocal, treble, analyser, delay, feedback, leftDe
           const bin = Math.floor((column / columns) * bufferLength);
           const target = dataArray[bin] / 255;
           neonLevels[column] += (target - neonLevels[column]) *
-            (target > neonLevels[column] ? 0.72 : 0.38);
+            (target > neonLevels[column] ? 0.72 : 0.38) * barDanceSpeed;
           const audioLevel = Math.min(1, neonLevels[column] / peakLevel);
           const previousMotion = motionForStyle(previousStyle, column);
           const currentMotion = motionForStyle(danceStyle, column);
@@ -165,16 +175,16 @@ function EqualizerPanel({ bass, vocal, treble, analyser, delay, feedback, leftDe
           );
           const x = column * (barWidth + gap);
           const y = bottom - barHeight;
-          const hue = (column / columns) * 360;
+          const hue = getDarkBarHue((column / columns) * 360);
           const gradient = ctx.createLinearGradient(0, y, 0, bottom);
-          gradient.addColorStop(0, `hsl(${hue}, 100%, 78%)`);
-          gradient.addColorStop(0.48, `hsl(${(hue + 18) % 360}, 95%, 58%)`);
-          gradient.addColorStop(1, `hsl(${(hue + 35) % 360}, 92%, 34%)`);
+          gradient.addColorStop(0, `hsl(${hue}, 90%, 38%)`);
+          gradient.addColorStop(0.48, `hsl(${getDarkBarHue(hue + 18)}, 85%, 32%)`);
+          gradient.addColorStop(1, `hsl(${getDarkBarHue(hue + 35)}, 80%, 25%)`);
 
           ctx.beginPath();
           ctx.roundRect(x, y, barWidth, barHeight, Math.min(5, barWidth / 2));
           ctx.fillStyle = gradient;
-          ctx.shadowColor = `hsl(${hue}, 100%, 65%)`;
+          ctx.shadowColor = `hsl(${hue}, 85%, 36%)`;
           ctx.shadowBlur = 7 + neonLevels[column] * 16;
           ctx.fill();
           ctx.shadowBlur = 0;
@@ -286,60 +296,46 @@ function EqualizerPanel({ bass, vocal, treble, analyser, delay, feedback, leftDe
           const bin = Math.floor((column / columns) * bufferLength);
           const target = dataArray[bin] / 255;
           spectrumLevels[column] += (target - spectrumLevels[column]) *
-            (target > spectrumLevels[column] ? 0.7 : 0.3);
+            (target > spectrumLevels[column] ? 0.7 : 0.3) * barDanceSpeed;
         }
 
         const peakLevel = Math.max(0.001, ...spectrumLevels);
-        const time = performance.now() / 1000;
+        const time = (performance.now() / 1000) * barDanceSpeed;
         for (let column = 0; column < columns; column++) {
           const audioLevel = spectrumLevels[column] / peakLevel;
           const pulse = (Math.sin(time * (4 + (column % 7) * 0.45) + column * 2.4) + 1) / 2;
           const normalizedLevel = Math.min(1, audioLevel * 0.35 + pulse * 0.65);
           const barHeight = canvas.height * (0.5 + normalizedLevel * 0.36);
 
-          ctx.fillStyle = `hsl(${column * 3.6}, 90%, 55%)`;
+          ctx.fillStyle = `hsl(${getDarkBarHue(column * 3.6)}, 90%, 32%)`;
           ctx.fillRect(column * slotWidth, bottom - barHeight, barWidth, barHeight);
         }
 
         return;
       }
 
-      const barWidth = (canvas.width / bufferLength) * 2.0;
-      const visibleBarCount = Math.ceil(canvas.width / (barWidth + 1));
-      const colorShift = Math.floor(performance.now() / 1000) * 45;
-      const minBarHeight = canvas.height * 0.4;
-      const maxBarHeight = canvas.height * 0.9;
-
-      for (let i = 0; i < bufferLength; i++) {
-        const target = dataArray[i] / 255;
-        classicLevels[i] += (target - classicLevels[i]) *
-          (target > classicLevels[i] ? 0.98 : 0.92);
-        const heightScale = i < 4 ? 1 : 1.15;
-        const endBarScale = i >= visibleBarCount - 10 ? 1.1 : 1;
-        classicBarWeights[i] =
-          classicLevels[i] *
-          heightScale *
-          endBarScale *
-          (i < 6 ? 0.9 : 1) *
-          (i < 5 ? 1 : 1.15);
-      }
-
-      const peakBarWeight = Math.max(
-        0.001,
-        ...classicBarWeights.subarray(0, visibleBarCount)
-      );
+      const barWidth = (canvas.width / bufferLength) * 3.2;
       let x = 0;
 
       for (let i = 0; i < bufferLength; i++) {
-        const normalizedHeight = Math.min(1, classicBarWeights[i] / peakBarWeight);
-        const barHeight =
-          minBarHeight + normalizedHeight * (maxBarHeight - minBarHeight);
-        const barTop = canvas.height - barHeight;
-        const barColor = `hsl(${(i * (360 / bufferLength) + colorShift) % 360}, 90%, 32%)`;
+        const target = dataArray[i] / 255;
+        const previousLevel = classicLevels[i];
+        const rise = Math.max(0, target - previousLevel);
+        classicLevels[i] += (target - previousLevel) *
+          (target > previousLevel ? 0.65 : 0.12);
+        const beatAttack = target > 0.12 && rise > 0.025
+          ? Math.min(1, rise * 8 + target * 0.2)
+          : 0;
+        classicBeatLevels[i] = Math.max(beatAttack, classicBeatLevels[i] * 0.92);
+        const normalizedLevel = Math.max(
+          Math.pow(classicLevels[i], 1.4),
+          classicBeatLevels[i]
+        );
+        const barHeight = canvas.height * (0.4 + normalizedLevel * 0.4);
         classicBarHeights[i] = barHeight;
 
-        ctx.fillStyle = barColor;
-        ctx.fillRect(x, barTop, barWidth, barHeight);
+        ctx.fillStyle = `rgb(${barHeight + 100}, 50, 150)`;
+        ctx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
 
         if (x < canvas.width && Math.random() < 0.06) {
           barFireParticles.push({
