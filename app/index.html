@@ -1310,7 +1310,7 @@ window.addEventListener("DOMContentLoaded", () => {
     
     startReminderChecker();
 
-    fetchVisitorStats();
+    // fetchVisitorStats();
 
     if (window.location.protocol === "file:") {
         [
@@ -2201,27 +2201,71 @@ function formatIST(timestamp) {
     });
 }
 
+
 async function loadPortalActivityReport() {
-    const from = document.getElementById('activityFromDate')?.value || '';
-    const to = document.getElementById('activityToDate')?.value || '';
+
+    // Only admin can load the activity report.
+    if (!isAdminUser()) {
+        return;
+    }
+
+    const from =
+        document.getElementById('activityFromDate')?.value || '';
+
+    const to =
+        document.getElementById('activityToDate')?.value || '';
 
     const params = new URLSearchParams();
+
     if (from) params.set('from', from);
     if (to) params.set('to', to);
 
+    const container =
+        document.getElementById('activityReportTable');
+
+    if (!container) return;
+
     try {
-        const response = await fetch(`/api/activity-report?${params.toString()}`);
+
+        const response = await fetch(
+            `/api/activity-report?${params.toString()}`,
+            {
+                method: 'GET',
+                credentials: 'include',
+                cache: 'no-store'
+            }
+        );
+
+        if (response.status === 401 || response.status === 403) {
+
+            container.innerHTML =
+                '<div>Admin session expired or access denied. Please sign in again.</div>';
+
+            console.warn(
+                'Activity report unavailable: Admin session is not valid.'
+            );
+
+            return;
+        }
+
+        if (!response.ok) {
+            throw new Error(
+                `Activity report request failed: HTTP ${response.status}`
+            );
+        }
+
         const data = await response.json();
-        const container = document.getElementById('activityReportTable');
-        if (!container) return;
 
         if (!data.success || !data.rows || data.rows.length === 0) {
-            container.innerHTML = '<div>No activity recorded for the selected period.</div>';
+
+            container.innerHTML =
+                '<div>No activity recorded for the selected period.</div>';
+
             return;
         }
 
         const rows = data.rows.slice(0, 100).map(row => `
-            <tr>      
+            <tr>
                 <td>${escapeHtml(formatIST(row.timestamp))}</td>
                 <td>${escapeHtml(row.username || '')}</td>
                 <td>${escapeHtml(row.name || '')}</td>
@@ -2246,8 +2290,14 @@ async function loadPortalActivityReport() {
                 <tbody>${rows}</tbody>
             </table>
         `;
+
     } catch (err) {
-        console.warn('Unable to load activity report:', err);
+
+        console.error('Unable to load activity report:', err);
+
+        container.innerHTML =
+            '<div>Unable to load activity report. Please try again.</div>';
+
     }
 }
 
@@ -3730,6 +3780,8 @@ function showMainContent() {
     if (isAdminUser()) {
 
         syncMediaPaywallUi();
+  
+        fetchVisitorStats();
 
         loadPortalActivityReport();
     }
@@ -3808,31 +3860,54 @@ function escapeHtml(text) {
     });
 }
 
+
 async function fetchVisitorStats() {
+
+    // Only an admin should request visitor statistics.
+    if (!isAdminUser()) {
+        return;
+    }
+
     try {
-        const response = await fetch('/api/visitor-stats');
-        if (!response.ok) {
-            throw new Error('Visitor stats unavailable');
+
+        const response = await fetch('/api/visitor-stats', {
+            method: 'GET',
+            credentials: 'include',
+            cache: 'no-store'
+        });
+
+        if (response.status === 401 || response.status === 403) {
+            console.warn(
+                'Visitor statistics unavailable: Admin session is not valid.'
+            );
+            return;
         }
+
+        if (!response.ok) {
+            throw new Error(
+                `Visitor stats request failed: HTTP ${response.status}`
+            );
+        }
+
         const data = await response.json();
+
         const hitsEl = document.getElementById('hits');
         const uniqueEl = document.getElementById('uniqueVisitors');
-        if (hitsEl) hitsEl.innerText = data.totalHits;
-        if (uniqueEl) uniqueEl.innerText = data.uniqueIps;
+
+        if (hitsEl) {
+            hitsEl.innerText = data.totalHits;
+        }
+
+        if (uniqueEl) {
+            uniqueEl.innerText = data.uniqueIps;
+        }
+
         renderVisitorDetails(data.latest || []);
-        console.log("VISITOR API:", data);
-
-        console.log(
-            document.getElementById("hits")
-        );
-
-        console.log(
-            document.getElementById("uniqueVisitors")
-        );
 
     } catch (err) {
-        console.warn('Visitor stats fetch failed:', err);
-        updateLocalVisitorMetrics();
+
+        console.error('Visitor stats fetch failed:', err);
+
     }
 }
 
@@ -3911,7 +3986,7 @@ async function recordVisitorHit() {
         if (!response.ok) {
             throw new Error('Server visitor log failed');
         }
-        await fetchVisitorStats();
+
         return;
     } catch (err) {
         console.warn('Visitor log failed, falling back to client metrics:', err);
@@ -4000,9 +4075,6 @@ function initAuth() {
             showMainContent();
             loadFiles();
 
-            if (isAdminUser()) {
-                loadPortalActivityReport();
-            }
             return;
         }
     } catch (error) {
